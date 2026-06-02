@@ -1,0 +1,224 @@
+{
+  "name": "Bonus_UptimeMonitor_RajDutta",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "bc2bd557-e234-4931-a2d9-40df1b0fd1c1",
+      "name": "Every 5 Minutes"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        200
+      ],
+      "id": "b7230323-b7f3-4da1-9971-718516dc975d",
+      "name": "Daily Summary Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { startTime: new Date().getTime() } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        0
+      ],
+      "id": "ce77a302-57d6-40d1-9cd9-b28496506dc6",
+      "name": "Record Start Time"
+    },
+    {
+      "parameters": {
+        "url": "http://localhost:3001/api/articles",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        400,
+        0
+      ],
+      "id": "b4c9f4ec-38dd-4312-85c9-8546b84ed41e",
+      "name": "Ping Web App",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst staticData = $getWorkflowStaticData('global');\nstaticData.checks = staticData.checks || 0;\nstaticData.failures = staticData.failures || 0;\nstaticData.totalTime = staticData.totalTime || 0;\n\nif ($node[\"Daily Summary Trigger\"]) {\n    const msg = `📊 **Daily Uptime Summary**\\nTotal Checks: ${staticData.checks}\\nFailures: ${staticData.failures}\\nAverage Response Time: ${staticData.checks > 0 ? Math.round(staticData.totalTime / staticData.checks) : 0}ms`;\n    staticData.checks = 0;\n    staticData.failures = 0;\n    staticData.totalTime = 0;\n    return [{ json: { type: 'summary', message: msg, notify: true } }];\n}\n\nconst startTime = $node[\"Record Start Time\"].json.startTime;\nconst endTime = new Date().getTime();\nconst responseTime = endTime - startTime;\n\nstaticData.checks += 1;\nstaticData.totalTime += responseTime;\n\nlet statusCode = 0;\nlet isError = false;\nlet errorMsg = '';\n\nconst inputs = $input.all();\nif (inputs && inputs[0] && inputs[0].json) {\n    if (inputs[0].json.statusCode) {\n        statusCode = inputs[0].json.statusCode;\n        if (statusCode !== 200) {\n            isError = true;\n            errorMsg = `HTTP ${statusCode}`;\n        }\n    } else if (inputs[0].json.error) {\n        isError = true;\n        errorMsg = inputs[0].json.error.message || 'Unknown Network Error';\n    }\n} else {\n    isError = true;\n    errorMsg = 'No response or timeout';\n}\n\nif (isError) {\n    staticData.failures += 1;\n    return [{\n        json: {\n            type: 'alert',\n            notify: true,\n            message: `🚨 **Uptime Alert!**\\nThe web app is DOWN.\\n**Reason:** ${errorMsg}\\n**Response Time:** ${responseTime}ms`\n        }\n    }];\n}\n\nreturn [{\n    json: {\n        type: 'success',\n        notify: false,\n        message: `App is UP. Response time: ${responseTime}ms`,\n        statusCode: statusCode\n    }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        100
+      ],
+      "id": "4b819dee-184c-40b7-a2a7-92d7773a8a3a",
+      "name": "Process Metrics"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "74f16e47-4443-4875-8622-2f6524ffb94a",
+              "leftValue": "={{$json.notify}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        800,
+        100
+      ],
+      "id": "264dd4b4-9135-4d7f-97c6-bdfef56ab8dc",
+      "name": "Should Notify?"
+    },
+    {
+      "parameters": {
+        "authentication": "webhook",
+        "content": "={{$json.message}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        0
+      ],
+      "id": "45276c7a-8a7d-4e9a-b458-21e239d44c99",
+      "name": "Send to Discord",
+      "webhookId": "c44b85f0-4d98-4a72-b45f-5618e6a9d9cd",
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "2wSmblHsrBISMu8B",
+          "name": "Discord Webhook account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Record Start Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Summary Trigger": {
+      "main": [
+        [
+          {
+            "node": "Process Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Start Time": {
+      "main": [
+        [
+          {
+            "node": "Ping Web App",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ping Web App": {
+      "main": [
+        [
+          {
+            "node": "Process Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Metrics": {
+      "main": [
+        [
+          {
+            "node": "Should Notify?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Notify?": {
+      "main": [
+        [
+          {
+            "node": "Send to Discord",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  }
+}
